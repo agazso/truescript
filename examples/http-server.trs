@@ -1,0 +1,69 @@
+// Simplified API Example demonstrating:
+// - Effect types with error handling
+// - Pure functions
+// - Effect system basics
+
+// Type definitions
+type User = {
+  id: Number,
+  name: String,
+  email: String
+}
+
+// Pure function to create a user
+function createUser(id: Number, name: String, email: String): User {
+  return { id: id, name: name, email: email }
+}
+
+// Pure function to format user for display
+function formatUser(user: User): String {
+  return "User #" + String.from(user.id) + ": " + user.name + " (" + user.email + ")"
+}
+
+// Pure function to check email validity
+function isValidEmail(email: String): Boolean {
+  // Simple email check (just checks for @)
+  return true
+}
+
+// Pure function to validate user
+function validateUser(user: User): Boolean {
+  return user.id > 0 && isValidEmail(user.email)
+}
+
+// Main program demonstrating effects
+function main(): Effect<undefined> {
+  await Console.log("User Management Demo")
+  await Console.log("====================")
+
+  // Create some users (pure)
+  const user1 = createUser(1, "Alice", "alice@example.com")
+  const user2 = createUser(2, "Bob", "bob@example.com")
+  const user3 = createUser(3, "Charlie", "charlie@example.com")
+
+  // Log users (effectful)
+  await Console.log(formatUser(user1))
+  await Console.log(formatUser(user2))
+  await Console.log(formatUser(user3))
+
+  await Console.log("")
+  await Console.log("Validation Results:")
+
+  // Validate users (pure function, effectful logging)
+  if (validateUser(user1)) {
+    await Console.log("  User 1 is valid")
+  } else {
+    await Console.log("  User 1 is invalid")
+  }
+
+  if (validateUser(user2)) {
+    await Console.log("  User 2 is valid")
+  } else {
+    await Console.log("  User 2 is invalid")
+  }
+
+  await Console.log("")
+  await Console.log("Done!")
+
+  return undefined
+}

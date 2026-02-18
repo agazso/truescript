@@ -1,0 +1,23 @@
+{
+  "name": "@truescript/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "truescript": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "clean": "rm -rf dist",
+    "test": "vitest"
+  },
+  "dependencies": {
+    "@truescript/compiler": "workspace:*",
+    "@truescript/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "typescript": "^5.3.3"
+  }
+}

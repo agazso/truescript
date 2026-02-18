@@ -1,0 +1,81 @@
+// Calculator example demonstrating:
+// - Pure functions
+// - Type definitions
+// - Pattern matching
+// - Effect system
+
+// Define operation type (string literal types not yet supported)
+type Operation = String
+
+// Define result type with explicit error handling
+type CalcResult = { success: Boolean, value: Number, error: String }
+
+// Pure calculation functions
+function add(a: Number, b: Number): Number {
+  return a + b
+}
+
+function subtract(a: Number, b: Number): Number {
+  return a - b
+}
+
+function multiply(a: Number, b: Number): Number {
+  return a * b
+}
+
+// Division with explicit error handling (no exceptions)
+function divide(a: Number, b: Number): CalcResult {
+  if (b === 0) {
+    return { success: false, value: 0, error: "Division by zero" }
+  }
+  return { success: true, value: a / b, error: "" }
+}
+
+// Pure function to perform calculation
+function calculate(op: Operation, a: Number, b: Number): CalcResult {
+  if (op === "add") {
+    return { success: true, value: add(a, b), error: "" }
+  }
+  if (op === "subtract") {
+    return { success: true, value: subtract(a, b), error: "" }
+  }
+  if (op === "multiply") {
+    return { success: true, value: multiply(a, b), error: "" }
+  }
+  if (op === "divide") {
+    return divide(a, b)
+  }
+  return { success: false, value: 0, error: "Unknown operation" }
+}
+
+// Format result for display
+function formatResult(result: CalcResult): String {
+  if (result.success) {
+    return "Result: " + String.from(result.value)
+  }
+  return "Error: " + result.error
+}
+
+// Main function with Effect return type
+function main(): Effect<undefined> {
+  await Console.log("Calculator Demo")
+  await Console.log("================")
+
+  // Perform calculations
+  const r1 = calculate("add", 10, 5)
+  await Console.log("10 + 5 = " + formatResult(r1))
+
+  const r2 = calculate("subtract", 10, 5)
+  await Console.log("10 - 5 = " + formatResult(r2))
+
+  const r3 = calculate("multiply", 10, 5)
+  await Console.log("10 * 5 = " + formatResult(r3))
+
+  const r4 = calculate("divide", 10, 5)
+  await Console.log("10 / 5 = " + formatResult(r4))
+
+  const r5 = calculate("divide", 10, 0)
+  await Console.log("10 / 0 = " + formatResult(r5))
+
+  return undefined
+}

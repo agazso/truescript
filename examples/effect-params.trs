@@ -1,0 +1,121 @@
+// Effect Parameters Demo
+// Demonstrates Effect<Success, Error, Dependencies>
+//
+// Effect<A, E, R> where:
+//   A = Success type (what the effect returns on success)
+//   E = Error type (what errors can occur)
+//   R = Requirements (dependencies/services needed)
+
+// ============================================================================
+// Error Types (the E parameter)
+// ============================================================================
+
+type ValidationError = {
+  _tag: "ValidationError",
+  field: String,
+  message: String
+}
+
+type NotFoundError = {
+  _tag: "NotFoundError",
+  id: Number
+}
+
+type AppError = ValidationError | NotFoundError
+
+// ============================================================================
+// Domain Types (used in A parameter)
+// ============================================================================
+
+type User = {
+  id: Number,
+  name: String,
+  email: String
+}
+
+// ============================================================================
+// Service Types (the R parameter - dependencies)
+// ============================================================================
+
+// A service interface that can be injected
+type Config = {
+  appName: String,
+  maxUsers: Number
+}
+
+// ============================================================================
+// Functions demonstrating all three Effect parameters
+// ============================================================================
+
+// Effect<User, NotFoundError>
+// A = User (success type)
+// E = NotFoundError (error type)
+// R = never (no dependencies - default)
+function getUser(id: Number): Effect<User, NotFoundError> {
+  if (id <= 0) {
+    break Effect.fail({ _tag: "NotFoundError", id: id })
+  }
+  Effect.succeed({ id: id, name: "Alice", email: "alice@example.com" })
+}
+
+// Effect<User, ValidationError>
+// Different error type
+function validateUser(user: User): Effect<User, ValidationError> {
+  if (user.name === "") {
+    break Effect.fail({
+      _tag: "ValidationError",
+      field: "name",
+      message: "Name cannot be empty"
+    })
+  }
+  Effect.succeed(user)
+}
+
+// Effect<User, AppError>
+// E = AppError (union of ValidationError | NotFoundError)
+// Error types compose through union
+function getUserAndValidate(id: Number): Effect<User, AppError> {
+  const user = await getUser(id)
+  await validateUser(user)
+}
+
+// Effect<String, NotFoundError, Config>
+// All three parameters:
+// A = String (success type)
+// E = NotFoundError (error type)
+// R = Config (requires Config service)
+function greetUser(id: Number): Effect<String, NotFoundError, Config> {
+  const user = await getUser(id)
+  // Access injected Config service
+  const config = await Effect.service<Config>()
+  Effect.succeed(config.appName + " welcomes " + user.name + "!")
+}
+
+// Main program
+function main(): Effect<undefined> {
+  await Console.log("=== Effect<Success, Error, Dependencies> Demo ===")
+  await Console.log("")
+
+  // 1. Simple effect with just success type
+  await Console.log("1. Effect<User, NotFoundError> - Success and Error")
+  const user = await getUser(1)
+  await Console.log("   Found user: " + user.name)
+  await Console.log("")
+
+  // 2. Composing effects with union error types
+  await Console.log("2. Effect<User, AppError> - Union error types")
+  const validated = await getUserAndValidate(1)
+  await Console.log("   Validated: " + validated.name)
+  await Console.log("")
+
+  // 3. Effect with dependencies - must provide Config
+  await Console.log("3. Effect<String, NotFoundError, Config> - With dependency")
+  const config: Config = { appName: "MyApp", maxUsers: 100 }
+  // .provide() satisfies the Config requirement
+  const greeting = await greetUser(1).provide(config)
+  await Console.log("   " + greeting)
+  await Console.log("")
+
+  await Console.log("Done!")
+  undefined
+}

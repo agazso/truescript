@@ -1,0 +1,20 @@
+// Hello World in Truescript
+// This demonstrates basic syntax and the effect system
+
+// Pure function - no side effects
+function greet(name: String): String {
+  return "Hello, " + name + "!"
+}
+
+// Pure function with multiple parameters
+function add(a: Number, b: Number): Number {
+  return a + b
+}
+
+// Function with Effect return type - can perform IO
+function main(): Effect<undefined> {
+  // await unwraps Effect values
+  await Console.log(greet("World"))
+  await Console.log("1 + 2 = " + String.from(add(1, 2)))
+  return undefined
+}
