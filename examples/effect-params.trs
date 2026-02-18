@@ -4,7 +4,7 @@
 // Effect<A, E, R> where:
 //   A = Success type (what the effect returns on success)
 //   E = Error type (what errors can occur)
-//   R = Requirements (dependencies/services needed)
+//   R = Requirements (dependencies/services needed) - future feature
 
 // ============================================================================
 // Error Types (the E parameter)
@@ -18,9 +18,10 @@ type ValidationError = {
 
 type NotFoundError = {
   _tag: "NotFoundError",
-  id: Number
+  id: String
 }
 
+// Union of possible errors
 type AppError = ValidationError | NotFoundError
 
 // ============================================================================
@@ -28,94 +29,187 @@ type AppError = ValidationError | NotFoundError
 // ============================================================================
 
 type User = {
-  id: Number,
+  id: String,
   name: String,
   email: String
 }
 
 // ============================================================================
-// Service Types (the R parameter - dependencies)
+// Pure helper functions
 // ============================================================================
 
-// A service interface that can be injected
-type Config = {
-  appName: String,
-  maxUsers: Number
+function createUser(id: String, name: String, email: String): User {
+  return { id: id, name: name, email: email }
+}
+
+function formatUser(user: User): String {
+  return "User " + user.id + ": " + user.name + " (" + user.email + ")"
 }
 
 // ============================================================================
-// Functions demonstrating all three Effect parameters
+// Effectful functions demonstrating Effect parameters
 // ============================================================================
 
-// Effect<User, NotFoundError>
-// A = User (success type)
-// E = NotFoundError (error type)
-// R = never (no dependencies - default)
-function getUser(id: Number): Effect<User, NotFoundError> {
-  if (id <= 0) {
-    break Effect.fail({ _tag: "NotFoundError", id: id })
+// Effect<User> - simple success type, default error (never)
+function fetchUser(id: String): Effect<User> {
+  await Console.log("Fetching user " + id + "...")
+  // Simulate fetching - in real code this might fail
+  return createUser(id, "Alice", "alice@example.com")
+}
+
+// Effect<User, NotFoundError> - can fail with NotFoundError
+function getUser(id: String): Effect<User, NotFoundError> {
+  if (id === "") {
+    return await Effect.fail({ _tag: "NotFoundError", id: id })
   }
-  Effect.succeed({ id: id, name: "Alice", email: "alice@example.com" })
+  return createUser(id, "Alice", "alice@example.com")
 }
 
-// Effect<User, ValidationError>
-// Different error type
-function validateUser(user: User): Effect<User, ValidationError> {
+// Effect<User> - with validation that could conceptually fail
+function validateUser(user: User): Effect<User> {
+  await Console.log("Validating user " + user.name + "...")
   if (user.name === "") {
-    break Effect.fail({
-      _tag: "ValidationError",
-      field: "name",
-      message: "Name cannot be empty"
-    })
+    await Console.error("Validation failed: empty name")
   }
-  Effect.succeed(user)
+  return user
 }
 
-// Effect<User, AppError>
-// E = AppError (union of ValidationError | NotFoundError)
-// Error types compose through union
-function getUserAndValidate(id: Number): Effect<User, AppError> {
-  const user = await getUser(id)
-  await validateUser(user)
+// Composing multiple effects
+function fetchAndValidateUser(id: String): Effect<User> {
+  const user = await fetchUser(id)
+  const validated = await validateUser(user)
+  return validated
 }
 
-// Effect<String, NotFoundError, Config>
-// All three parameters:
-// A = String (success type)
-// E = NotFoundError (error type)
-// R = Config (requires Config service)
-function greetUser(id: Number): Effect<String, NotFoundError, Config> {
-  const user = await getUser(id)
-  // Access injected Config service
-  const config = await Effect.service<Config>()
-  Effect.succeed(config.appName + " welcomes " + user.name + "!")
+// Effect returning a computed value
+function greetUser(id: String, appName: String): Effect<String> {
+  const user = await fetchUser(id)
+  return appName + " welcomes " + user.name + "!"
 }
 
+// ============================================================================
+// Effect Method Chaining Examples
+// ============================================================================
+
+// Using .map() to transform success value (pure function)
+function getUserName(id: String): Effect<String> {
+  return await fetchUser(id).map((user: User): String => user.name)
+}
+
+// Using chained .map() calls to transform values multiple times
+function getUserNameFormatted(id: String): Effect<String> {
+  return await fetchUser(id)
+    .map((user: User): String => user.name)
+    .map((name: String): String => "Name: " + name + "!")
+}
+
+// Helper function for flatMap - creates a greeting effect from a user
+function createGreetingEffect(user: User): Effect<String> {
+  await Console.log("Creating greeting for " + user.name)
+  return "Hello, " + user.name + "!"
+}
+
+// Using .flatMap() to chain effects (returns Effect, not plain value)
+function getUserGreeting(id: String): Effect<String> {
+  return await fetchUser(id).flatMap(createGreetingEffect)
+}
+
+// Using .catchAll() to handle errors with recovery (using helper function)
+function handleNotFound(err: NotFoundError): Effect<User> {
+  await Console.log("User not found, using guest")
+  return createUser("0", "Guest", "guest@example.com")
+}
+
+function safeGetUser(id: String): Effect<User> {
+  return await getUser(id).catchAll(handleNotFound)
+}
+
+// Using .mapError() to transform error types
+type GenericError = {
+  _tag: "GenericError",
+  reason: String
+}
+
+function toGenericError(err: NotFoundError): GenericError {
+  return { _tag: "GenericError", reason: "User " + err.id + " not found" }
+}
+
+function getUserWithGenericError(id: String): Effect<User, GenericError> {
+  return await getUser(id).mapError(toGenericError)
+}
+
+// Using .tap() for side effects without changing value (using helper function)
+function logUser(user: User): Effect<undefined> {
+  await Console.log("Found user: " + user.name)
+  return undefined
+}
+
+function fetchUserWithLogging(id: String): Effect<User> {
+  return await fetchUser(id).tap(logUser)
+}
+
+// ============================================================================
 // Main program
+// ============================================================================
+
 function main(): Effect<undefined> {
-  await Console.log("=== Effect<Success, Error, Dependencies> Demo ===")
+  await Console.log("=== Effect<Success, Error> Demo ===")
   await Console.log("")
 
-  // 1. Simple effect with just success type
-  await Console.log("1. Effect<User, NotFoundError> - Success and Error")
-  const user = await getUser(1)
-  await Console.log("   Found user: " + user.name)
+  // 1. Simple effect with success type
+  await Console.log("1. Effect<User> - Fetch a user")
+  const user1 = await fetchUser("1")
+  await Console.log("   Result: " + formatUser(user1))
   await Console.log("")
 
-  // 2. Composing effects with union error types
-  await Console.log("2. Effect<User, AppError> - Union error types")
-  const validated = await getUserAndValidate(1)
-  await Console.log("   Validated: " + validated.name)
+  // 2. Composing effects
+  await Console.log("2. Composing effects - Fetch and validate")
+  const user2 = await fetchAndValidateUser("2")
+  await Console.log("   Result: " + formatUser(user2))
   await Console.log("")
 
-  // 3. Effect with dependencies - must provide Config
-  await Console.log("3. Effect<String, NotFoundError, Config> - With dependency")
-  const config: Config = { appName: "MyApp", maxUsers: 100 }
-  // .provide() satisfies the Config requirement
-  const greeting = await greetUser(1).provide(config)
-  await Console.log("   " + greeting)
+  // 3. Effect returning computed value
+  await Console.log("3. Effect<String> - Greeting with user data")
+  const greeting = await greetUser("3", "MyApp")
+  await Console.log("   Result: " + greeting)
+  await Console.log("")
+
+  // 4. Using .map() to transform values
+  await Console.log("4. Using .map() - Get user name only")
+  const name = await getUserName("4")
+  await Console.log("   Result: " + name)
+  await Console.log("")
+
+  // 5. Using chained .map() calls
+  await Console.log("5. Using chained .map() - Transform multiple times")
+  const formattedName = await getUserNameFormatted("5")
+  await Console.log("   Result: " + formattedName)
+  await Console.log("")
+
+  // 6. Using .flatMap() to chain effects
+  await Console.log("6. Using .flatMap() - Chain to another effect")
+  const flatMappedGreeting = await getUserGreeting("6")
+  await Console.log("   Result: " + flatMappedGreeting)
+  await Console.log("")
+
+  // 7. Using .catchAll() for error recovery
+  await Console.log("7. Using .catchAll() - Error recovery")
+  const recoveredUser = await safeGetUser("")
+  await Console.log("   Result: " + formatUser(recoveredUser))
+  await Console.log("")
+
+  // 8. Using .mapError() to transform error types
+  await Console.log("8. Using .mapError() - Transform error type")
+  const userWithMappedError = await getUserWithGenericError("8")
+  await Console.log("   Result: " + formatUser(userWithMappedError))
+  await Console.log("")
+
+  // 9. Using .tap() for logging
+  await Console.log("9. Using .tap() - Side effects")
+  const tappedUser = await fetchUserWithLogging("9")
+  await Console.log("   Result: " + formatUser(tappedUser))
   await Console.log("")
 
   await Console.log("Done!")
-  undefined
+  return undefined
 }

@@ -1,0 +1,79 @@
+// HTTP Client Example
+// Demonstrates Effect system with real HTTP requests
+
+// Type definitions for API responses
+type Post = {
+  id: Number,
+  userId: Number,
+  title: String,
+  body: String
+}
+
+type User = {
+  id: Number,
+  name: String,
+  email: String,
+  username: String
+}
+
+// Pure function to format a post for display
+function formatPost(post: Post): String {
+  return post.title
+}
+
+// Pure function to format a user
+function formatUser(user: User): String {
+  return user.name + " (" + user.email + ")"
+}
+
+// Effectful function to fetch a single post
+// Returns Effect<Post> - can fail with HTTP errors
+function fetchPost(postId: String): Effect<Post> {
+  const response = await Http.get("https://jsonplaceholder.typicode.com/posts/" + postId)
+  return response.data
+}
+
+// Effectful function to fetch a user
+function fetchUser(userId: String): Effect<User> {
+  const response = await Http.get("https://jsonplaceholder.typicode.com/users/" + userId)
+  return response.data
+}
+
+// Effectful function to fetch post with its author
+// Demonstrates sequential effect composition
+function fetchPostWithAuthor(postId: String, userId: String): Effect<String> {
+  await Console.log("Fetching post...")
+  const post = await fetchPost(postId)
+
+  await Console.log("Fetching author...")
+  const author = await fetchUser(userId)
+
+  return formatPost(post) + " by " + formatUser(author)
+}
+
+// Main program
+function main(): Effect<undefined> {
+  await Console.log("=== HTTP Client Demo ===")
+  await Console.log("")
+
+  // Fetch and display a single post with author
+  await Console.log("Fetching post #1 with author info:")
+  const result = await fetchPostWithAuthor("1", "1")
+  await Console.log(result)
+  await Console.log("")
+
+  // Fetch multiple posts sequentially
+  await Console.log("Fetching posts #1-3:")
+
+  const post1 = await fetchPost("1")
+  await Console.log("  - " + formatPost(post1))
+
+  const post2 = await fetchPost("2")
+  await Console.log("  - " + formatPost(post2))
+
+  const post3 = await fetchPost("3")
+  await Console.log("  - " + formatPost(post3))
+
+  await Console.log("")
+  await Console.log("Done!")
+}

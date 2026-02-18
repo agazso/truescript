@@ -191,6 +191,42 @@ export class TypeChecker {
       ])
     ));
 
+    // Http effect service
+    // HttpResponse type: { status: Number, statusText: String, headers: Object, data: unknown }
+    const httpResponseType = T.createObject(
+      new Map([
+        ['status', { type: T.NUMBER_TYPE, optional: false, readonly: true }],
+        ['statusText', { type: T.STRING_TYPE, optional: false, readonly: true }],
+        ['headers', { type: T.UNKNOWN_TYPE, optional: false, readonly: true }],
+        ['data', { type: T.UNKNOWN_TYPE, optional: false, readonly: true }],
+      ])
+    );
+    // HttpError type for error channel
+    const httpErrorType = T.UNKNOWN_TYPE;
+
+    const httpGetType = T.createFunction(
+      [{ name: 'url', type: T.STRING_TYPE, optional: false }],
+      T.createEffect(httpResponseType, httpErrorType),
+      true
+    );
+    const httpPostType = T.createFunction(
+      [
+        { name: 'url', type: T.STRING_TYPE, optional: false },
+        { name: 'body', type: T.UNKNOWN_TYPE, optional: true },
+      ],
+      T.createEffect(httpResponseType, httpErrorType),
+      true
+    );
+    env.define('Http', T.createObject(
+      new Map([
+        ['get', { type: httpGetType, optional: false, readonly: true }],
+        ['post', { type: httpPostType, optional: false, readonly: true }],
+        ['put', { type: httpPostType, optional: false, readonly: true }],
+        ['patch', { type: httpPostType, optional: false, readonly: true }],
+        ['delete', { type: httpGetType, optional: false, readonly: true }],
+      ])
+    ));
+
     // Effect static methods
     const effectSucceedType = T.createFunction(
       [{ name: 'value', type: T.createTypeVar(), optional: false }],
@@ -836,6 +872,41 @@ export class TypeChecker {
     const appliedType = this.substitution.apply(objectType);
 
     if (appliedType.kind === 'Object') {
+      // Check for Effect static methods (Effect.succeed, Effect.fail, etc.)
+      // Create fresh type variables for each access to ensure proper polymorphism
+      if (expr.object.kind === 'Identifier' && expr.object.name === 'Effect') {
+        switch (expr.property.name) {
+          case 'succeed': {
+            // succeed<A>(value: A): Effect<A>
+            const valueType = T.createTypeVar();
+            return T.createFunction(
+              [{ name: 'value', type: valueType, optional: false }],
+              T.createEffect(valueType)
+            );
+          }
+          case 'fail': {
+            // fail<E>(error: E): Effect<never, E>
+            const errorType = T.createTypeVar();
+            return T.createFunction(
+              [{ name: 'error', type: errorType, optional: false }],
+              T.createEffect(T.NEVER_TYPE, errorType)
+            );
+          }
+          case 'sync': {
+            // sync<A>(fn: () => A): Effect<A>
+            const resultType = T.createTypeVar();
+            return T.createFunction(
+              [{
+                name: 'fn',
+                type: T.createFunction([], resultType),
+                optional: false,
+              }],
+              T.createEffect(resultType)
+            );
+          }
+        }
+      }
+
       const prop = appliedType.properties.get(expr.property.name);
       if (!prop) {
         this.errors.push(new TypeError(
@@ -926,6 +997,141 @@ export class TypeChecker {
             [{ name: 'searchString', type: T.STRING_TYPE, optional: false }],
             T.BOOLEAN_TYPE
           );
+      }
+    }
+
+    // Handle Effect methods
+    if (appliedType.kind === 'Effect') {
+      switch (expr.property.name) {
+        case 'map': {
+          // map<B>(fn: (a: A) => B): Effect<B, E, R>
+          const resultType = T.createTypeVar();
+          return T.createFunction(
+            [{
+              name: 'fn',
+              type: T.createFunction(
+                [{ name: 'a', type: appliedType.successType, optional: false }],
+                resultType
+              ),
+              optional: false,
+            }],
+            T.createEffect(resultType, appliedType.errorType, appliedType.requirementType)
+          );
+        }
+        case 'flatMap':
+        case 'chain': {
+          // flatMap<B, E2, R2>(fn: (a: A) => Effect<B, E2, R2>): Effect<B, E | E2, R | R2>
+          const successType = T.createTypeVar();
+          const errorType = T.createTypeVar();
+          const resultEffect = T.createEffect(successType, errorType);
+          // Combine error types if both exist
+          const combinedError = appliedType.errorType
+            ? T.createUnion([appliedType.errorType, errorType])
+            : errorType;
+          return T.createFunction(
+            [{
+              name: 'fn',
+              type: T.createFunction(
+                [{ name: 'a', type: appliedType.successType, optional: false }],
+                resultEffect
+              ),
+              optional: false,
+            }],
+            T.createEffect(successType, combinedError, appliedType.requirementType)
+          );
+        }
+        case 'catchAll': {
+          // catchAll<B, E2, R2>(fn: (e: E) => Effect<B, E2, R2>): Effect<A | B, E2, R | R2>
+          const recoverySuccess = T.createTypeVar();
+          const recoveryError = T.createTypeVar();
+          const recoveryEffect = T.createEffect(recoverySuccess, recoveryError);
+          return T.createFunction(
+            [{
+              name: 'fn',
+              type: T.createFunction(
+                [{ name: 'e', type: appliedType.errorType ?? T.NEVER_TYPE, optional: false }],
+                recoveryEffect
+              ),
+              optional: false,
+            }],
+            T.createEffect(
+              T.createUnion([appliedType.successType, recoverySuccess]),
+              recoveryError,
+              appliedType.requirementType
+            )
+          );
+        }
+        case 'mapError': {
+          // mapError<E2>(fn: (e: E) => E2): Effect<A, E2, R>
+          const newErrorType = T.createTypeVar();
+          return T.createFunction(
+            [{
+              name: 'fn',
+              type: T.createFunction(
+                [{ name: 'e', type: appliedType.errorType ?? T.NEVER_TYPE, optional: false }],
+                newErrorType
+              ),
+              optional: false,
+            }],
+            T.createEffect(appliedType.successType, newErrorType, appliedType.requirementType)
+          );
+        }
+        case 'provide': {
+          // provide<R2>(service: R2): Effect<A, E, Exclude<R, R2>>
+          // Simplified: just removes requirement type
+          return T.createFunction(
+            [{ name: 'service', type: T.UNKNOWN_TYPE, optional: false }],
+            T.createEffect(appliedType.successType, appliedType.errorType)
+          );
+        }
+        case 'tap': {
+          // tap<E2, R2>(fn: (a: A) => Effect<any, E2, R2>): Effect<A, E | E2, R | R2>
+          const tapError = T.createTypeVar();
+          const tapEffect = T.createEffect(T.UNKNOWN_TYPE, tapError);
+          const combinedError = appliedType.errorType
+            ? T.createUnion([appliedType.errorType, tapError])
+            : tapError;
+          return T.createFunction(
+            [{
+              name: 'fn',
+              type: T.createFunction(
+                [{ name: 'a', type: appliedType.successType, optional: false }],
+                tapEffect
+              ),
+              optional: false,
+            }],
+            T.createEffect(appliedType.successType, combinedError, appliedType.requirementType)
+          );
+        }
+        case 'tapError': {
+          // tapError<E2, R2>(fn: (e: E) => Effect<any, E2, R2>): Effect<A, E | E2, R | R2>
+          const tapError = T.createTypeVar();
+          const tapEffect = T.createEffect(T.UNKNOWN_TYPE, tapError);
+          const combinedError = appliedType.errorType
+            ? T.createUnion([appliedType.errorType, tapError])
+            : tapError;
+          return T.createFunction(
+            [{
+              name: 'fn',
+              type: T.createFunction(
+                [{ name: 'e', type: appliedType.errorType ?? T.NEVER_TYPE, optional: false }],
+                tapEffect
+              ),
+              optional: false,
+            }],
+            T.createEffect(appliedType.successType, combinedError, appliedType.requirementType)
+          );
+        }
+        case 'run': {
+          // run(): Promise<Either<E, A>>
+          // Simplified: return unknown since we don't have Promise type
+          return T.createFunction([], T.UNKNOWN_TYPE);
+        }
+        case 'runOrThrow': {
+          // runOrThrow(): Promise<A>
+          // Simplified: return the success type (actual Promise wrapping ignored)
+          return T.createFunction([], appliedType.successType);
+        }
       }
     }
 

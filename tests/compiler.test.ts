@@ -393,6 +393,96 @@ describe('Compiler', () => {
     });
   });
 
+  // Effect instance method tests
+  describe('Effect instance methods', () => {
+    it('should compile Effect.map with correct types', () => {
+      const source = `
+        function getName(): Effect<String> {
+          return await Effect.succeed({ name: "Alice" }).map((obj: { name: String }): String => obj.name)
+        }
+      `;
+      const result = compile(source);
+      expect(result.success).toBe(true);
+      expect(result.output).toContain('.map');
+    });
+
+    it('should compile Effect.flatMap with effect-returning function', () => {
+      const source = `
+        function greet(): Effect<String> {
+          return await Effect.succeed("Alice").flatMap((name: String): Effect<String> =>
+            Effect.succeed("Hello, " + name)
+          )
+        }
+      `;
+      const result = compile(source);
+      expect(result.success).toBe(true);
+      expect(result.output).toContain('.flatMap');
+    });
+
+    it('should compile Effect.catchAll with error handler', () => {
+      const source = `
+        type MyError = { _tag: "MyError", message: String }
+
+        function createFailing(): Effect<String, MyError> {
+          return await Effect.fail({ _tag: "MyError", message: "oops" })
+        }
+
+        function safe(): Effect<String> {
+          return await createFailing().catchAll((err: MyError): Effect<String> =>
+            Effect.succeed("recovered")
+          )
+        }
+      `;
+      const result = compile(source);
+      expect(result.success).toBe(true);
+      expect(result.output).toContain('.catchAll');
+    });
+
+    it('should compile Effect.tap with side-effect function', () => {
+      const source = `
+        function withLogging(): Effect<String> {
+          return await Effect.succeed("value").tap((v: String): Effect<undefined> =>
+            Console.log("Got: " + v)
+          )
+        }
+      `;
+      const result = compile(source);
+      expect(result.success).toBe(true);
+      expect(result.output).toContain('.tap');
+    });
+
+    it('should compile Effect.mapError to transform errors', () => {
+      const source = `
+        type ErrorA = { _tag: "ErrorA" }
+        type ErrorB = { _tag: "ErrorB" }
+
+        function createFailing(): Effect<String, ErrorA> {
+          return await Effect.fail({ _tag: "ErrorA" })
+        }
+
+        function transform(): Effect<String, ErrorB> {
+          return await createFailing().mapError((e: ErrorA): ErrorB => { return { _tag: "ErrorB" } })
+        }
+      `;
+      const result = compile(source);
+      expect(result.success).toBe(true);
+      expect(result.output).toContain('.mapError');
+    });
+
+    it('should compile chained Effect methods', () => {
+      const source = `
+        function chained(): Effect<Number> {
+          return await Effect.succeed(5)
+            .map((n: Number): Number => n * 2)
+            .map((n: Number): Number => n + 1)
+        }
+      `;
+      const result = compile(source);
+      expect(result.success).toBe(true);
+      expect(result.output).toContain('.map');
+    });
+  });
+
   // Break expression tests
   describe('Break expressions', () => {
     it('should compile break with expression in function', () => {

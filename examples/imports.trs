@@ -1,0 +1,108 @@
+// =============================================================================
+// Explicit Imports Example
+// =============================================================================
+// This example demonstrates explicit imports for runtime items.
+// Currently, the emitter auto-injects these imports when usage is detected.
+// In the future, all imports will be explicit (no auto-injection).
+
+// -----------------------------------------------------------------------------
+// Runtime Imports
+// -----------------------------------------------------------------------------
+
+// Effect system - core of the language
+import { Effect } from "@truescript/runtime"
+
+// Services for side effects (currently supported: Console, Http)
+import { Console, Http } from "@truescript/runtime"
+
+// Services that will be supported in the future:
+// import { File, Clock, Random } from "@truescript/runtime"
+
+// -----------------------------------------------------------------------------
+// Standard Library Imports (Future)
+// -----------------------------------------------------------------------------
+// Note: These imports will be supported when explicit imports are required.
+// For now, stdlib types must be used via the type checker's built-in knowledge.
+//
+// import { Option, some, none, isSome, isNone } from "@truescript/stdlib"
+// import { Result, ok, err, isOk, isErr } from "@truescript/stdlib"
+// import { StringUtils, NumberUtils, ArrayUtils } from "@truescript/stdlib"
+
+// =============================================================================
+// Usage Examples
+// =============================================================================
+
+// -----------------------------------------------------------------------------
+// Console Service
+// -----------------------------------------------------------------------------
+
+function logMessage(msg: String): Effect<undefined> {
+  await Console.log(msg)
+  return undefined
+}
+
+function logWithPrefix(prefix: String, msg: String): Effect<undefined> {
+  await Console.log(prefix + ": " + msg)
+  return undefined
+}
+
+// -----------------------------------------------------------------------------
+// Http Service
+// -----------------------------------------------------------------------------
+
+type ApiPost = {
+  id: Number,
+  userId: Number,
+  title: String,
+  body: String
+}
+
+function fetchPost(id: String): Effect<ApiPost> {
+  const response = await Http.get("https://jsonplaceholder.typicode.com/posts/" + id)
+  return response.data
+}
+
+function getPostTitle(post: ApiPost): String {
+  return post.title
+}
+
+// -----------------------------------------------------------------------------
+// Pure Helper Functions
+// -----------------------------------------------------------------------------
+
+function greet(name: String): String {
+  return "Hello, " + name + "!"
+}
+
+function add(a: Number, b: Number): Number {
+  return a + b
+}
+
+// -----------------------------------------------------------------------------
+// Main
+// -----------------------------------------------------------------------------
+
+function main(): Effect<undefined> {
+  await Console.log("=== Explicit Imports Example ===")
+  await Console.log("")
+
+  // Console service examples
+  await Console.log("--- Console Service ---")
+  await logMessage("Direct logging")
+  await logWithPrefix("INFO", "Prefixed message")
+  await Console.log("")
+
+  // Http service examples
+  await Console.log("--- Http Service ---")
+  const post = await fetchPost("1")
+  await Console.log("Post title: " + getPostTitle(post))
+  await Console.log("")
+
+  // Pure function examples
+  await Console.log("--- Pure Functions ---")
+  await Console.log(greet("World"))
+  await Console.log("")
+
+  await Console.log("Done!")
+  return undefined
+}

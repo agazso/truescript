@@ -1317,6 +1317,36 @@ export class Parser {
       };
     }
 
+    // String literal type
+    if (this.check(TokenType.String)) {
+      const literal = this.parseStringLiteral();
+      return {
+        kind: 'LiteralType',
+        value: literal,
+        span: literal.span,
+      };
+    }
+
+    // Number literal type
+    if (this.check(TokenType.Number)) {
+      const literal = this.parseNumberLiteral();
+      return {
+        kind: 'LiteralType',
+        value: literal,
+        span: literal.span,
+      };
+    }
+
+    // Boolean literal type
+    if (this.check(TokenType.Boolean)) {
+      const literal = this.parseBooleanLiteral();
+      return {
+        kind: 'LiteralType',
+        value: literal,
+        span: literal.span,
+      };
+    }
+
     // Type reference (including Effect<...>)
     return this.parseTypeReference();
   }
