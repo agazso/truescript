@@ -825,7 +825,7 @@ export class TypeChecker {
     types: Map<AST.BaseNode, T.Type>
   ): T.Type {
     const calleeType = this.checkExpression(expr.callee, types);
-    const appliedType = this.substitution.apply(calleeType);
+    let appliedType = this.substitution.apply(calleeType);
 
     if (appliedType.kind !== 'Function') {
       this.errors.push(new TypeError(
@@ -833,6 +833,21 @@ export class TypeChecker {
         expr.callee.span
       ));
       return T.UNKNOWN_TYPE;
+    }
+
+    // Handle explicit type arguments
+    if (expr.typeArguments && expr.typeArguments.length > 0) {
+      // Collect type variables from the function type
+      const typeVars = this.collectTypeVars(appliedType);
+
+      // Unify type variables with provided type arguments
+      for (let i = 0; i < Math.min(expr.typeArguments.length, typeVars.length); i++) {
+        const providedType = this.resolveTypeAnnotation(expr.typeArguments[i]!);
+        this.unify(typeVars[i]!, providedType, expr.span);
+      }
+
+      // Re-apply substitution after unifying type arguments
+      appliedType = this.substitution.apply(appliedType) as T.FunctionType;
     }
 
     // Check argument count
@@ -859,6 +874,57 @@ export class TypeChecker {
     }
 
     return this.substitution.apply(appliedType.returnType);
+  }
+
+  /**
+   * Collect type variables from a type in order of first occurrence
+   */
+  private collectTypeVars(type: T.Type): T.TypeVariable[] {
+    const vars: T.TypeVariable[] = [];
+    const seen = new Set<number>();
+
+    const collect = (t: T.Type): void => {
+      switch (t.kind) {
+        case 'TypeVariable':
+          if (!seen.has(t.id)) {
+            seen.add(t.id);
+            vars.push(t);
+          }
+          break;
+        case 'Function':
+          for (const p of t.parameters) {
+            collect(p.type);
+          }
+          collect(t.returnType);
+          break;
+        case 'Effect':
+          collect(t.successType);
+          if (t.errorType) collect(t.errorType);
+          if (t.requirementType) collect(t.requirementType);
+          break;
+        case 'Array':
+          collect(t.elementType);
+          break;
+        case 'Object':
+          for (const p of t.properties.values()) {
+            collect(p.type);
+          }
+          break;
+        case 'Union':
+          for (const m of t.types) {
+            collect(m);
+          }
+          break;
+        case 'Tuple':
+          for (const e of t.elements) {
+            collect(e);
+          }
+          break;
+      }
+    };
+
+    collect(type);
+    return vars;
   }
 
   /**
@@ -902,6 +968,14 @@ export class TypeChecker {
                 optional: false,
               }],
               T.createEffect(resultType)
+            );
+          }
+          case 'service': {
+            // service<R>(): Effect<R, never, R>
+            const serviceType = T.createTypeVar();
+            return T.createFunction(
+              [],
+              T.createEffect(serviceType, T.NEVER_TYPE, serviceType)
             );
           }
         }

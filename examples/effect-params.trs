@@ -148,6 +148,97 @@ function fetchUserWithLogging(id: String): Effect<User> {
   return await fetchUser(id).tap(logUser)
 }
 
+// Using .tapError() for side effects on errors without changing error type
+function logError(err: NotFoundError): Effect<undefined> {
+  await Console.error("Error: User " + err.id + " not found")
+  return undefined
+}
+
+function fetchWithErrorLogging(id: String): Effect<User, NotFoundError> {
+  return await getUser(id).tapError(logError)
+}
+
+// Using .chain() - alias for .flatMap()
+function getUserGreetingWithChain(id: String): Effect<String> {
+  return await fetchUser(id).chain(createGreetingEffect)
+}
+
+// ============================================================================
+// Effect Static Methods
+// ============================================================================
+
+// Effect.succeed() - wrap a pure value in Effect
+function wrapValue(value: String): Effect<String> {
+  return await Effect.succeed(value)
+}
+
+// Effect.sync() - wrap a synchronous computation in Effect
+function computeSync(): Effect<String> {
+  return await Effect.sync((): String => "Computed: forty-two")
+}
+
+// ============================================================================
+// Requirements/Dependencies (R parameter)
+// ============================================================================
+//
+// Effect<A, E, R> where R = Requirements (dependencies/services needed)
+//
+// The third parameter tracks required services at the type level.
+// Use .provide(service) to satisfy a requirement.
+
+// Service type definition
+type DatabaseService = {
+  _tag: "DatabaseService",
+  connectionString: String
+}
+
+// Function that requires DatabaseService
+// The third type parameter declares the dependency
+function queryDatabase(query: String): Effect<String, NotFoundError, DatabaseService> {
+  // Use Effect.service<T>() to access the required service at runtime
+  const db = await Effect.service<DatabaseService>()
+  await Console.log("Connection: " + db.connectionString)
+  await Console.log("Executing query: " + query)
+  return "Query result for: " + query
+}
+
+// Using .provide() to satisfy a requirement
+// After providing, the Effect no longer has the DatabaseService requirement
+function runQuery(query: String): Effect<String, NotFoundError> {
+  const db: DatabaseService = { _tag: "DatabaseService", connectionString: "localhost:5432" }
+  return await queryDatabase(query).provide(db)
+}
+
+// ============================================================================
+// Requirement Propagation Through Calls
+// ============================================================================
+//
+// When a function calls another function that requires a service,
+// the requirement propagates to the caller.
+
+// This function calls queryDatabase, so it also requires DatabaseService
+// Note: The R parameter is DatabaseService because we call queryDatabase
+function getUserById(id: String): Effect<String, NotFoundError, DatabaseService> {
+  await Console.log("Looking up user: " + id)
+  const result = await queryDatabase("SELECT * FROM users WHERE id = '" + id + "'")
+  return "User found: " + result
+}
+
+// This function calls getUserById, so it also requires DatabaseService
+// The requirement propagates through the entire call chain
+function getUserProfile(id: String): Effect<String, NotFoundError, DatabaseService> {
+  await Console.log("Fetching profile for user: " + id)
+  const userData = await getUserById(id)
+  return "Profile: " + userData
+}
+
+// At the top level, we provide the service once for the entire chain
+// getUserProfile -> getUserById -> queryDatabase all share the same service
+function runGetUserProfile(id: String): Effect<String, NotFoundError> {
+  const db: DatabaseService = { _tag: "DatabaseService", connectionString: "postgres://prod:5432/myapp" }
+  return await getUserProfile(id).provide(db)
+}
+
 // ============================================================================
 // Main program
 // ============================================================================
@@ -208,6 +299,43 @@ function main(): Effect<undefined> {
   await Console.log("9. Using .tap() - Side effects")
   const tappedUser = await fetchUserWithLogging("9")
   await Console.log("   Result: " + formatUser(tappedUser))
+  await Console.log("")
+
+  // 10. Using .tapError() for error logging
+  await Console.log("10. Using .tapError() - Log errors without changing them")
+  const errorLoggedUser = await fetchWithErrorLogging("10")
+  await Console.log("   Result: " + formatUser(errorLoggedUser))
+  await Console.log("")
+
+  // 11. Using .chain() - alias for flatMap
+  await Console.log("11. Using .chain() - Alias for .flatMap()")
+  const chainedGreeting = await getUserGreetingWithChain("11")
+  await Console.log("   Result: " + chainedGreeting)
+  await Console.log("")
+
+  // 12. Using Effect.succeed() to wrap pure values
+  await Console.log("12. Using Effect.succeed() - Wrap pure value")
+  const wrappedValue = await wrapValue("Hello from Effect.succeed!")
+  await Console.log("   Result: " + wrappedValue)
+  await Console.log("")
+
+  // 13. Using Effect.sync() for synchronous computations
+  await Console.log("13. Using Effect.sync() - Wrap synchronous computation")
+  const syncResult = await computeSync()
+  await Console.log("   Result: " + syncResult)
+  await Console.log("")
+
+  // 14. Using requirements parameter and .provide()
+  await Console.log("14. Using Effect<A, E, R> - Requirements with .provide()")
+  const queryResult = await runQuery("SELECT * FROM users")
+  await Console.log("   Result: " + queryResult)
+  await Console.log("")
+
+  // 15. Requirement propagation through call chain
+  await Console.log("15. Requirement propagation - Service flows through call chain")
+  await Console.log("   Chain: runGetUserProfile -> getUserProfile -> getUserById -> queryDatabase")
+  const profileResult = await runGetUserProfile("user-123")
+  await Console.log("   Result: " + profileResult)
   await Console.log("")
 
   await Console.log("Done!")
