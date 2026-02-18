@@ -7,15 +7,18 @@
     "build": "pnpm -r build",
     "test": "vitest",
     "lint": "eslint packages/*/src/**/*.ts",
-    "clean": "pnpm -r clean"
+    "clean": "pnpm -r clean",
+    "truescript": "node packages/cli/dist/index.js"
   },
   "devDependencies": {
+    "@truescript/runtime": "workspace:*",
     "@types/node": "^20.11.0",
     "typescript": "^5.3.3",
     "vitest": "^1.2.0",
     "eslint": "^8.56.0",
     "@typescript-eslint/eslint-plugin": "^6.19.0",
-    "@typescript-eslint/parser": "^6.19.0"
+    "@typescript-eslint/parser": "^6.19.0",
+    "tsx": "^4.7.0"
   },
   "pnpm": {
     "overrides": {}

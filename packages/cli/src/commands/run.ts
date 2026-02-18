@@ -1,6 +1,5 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import * as os from 'os';
 import { spawn } from 'child_process';
 import { compile, formatDiagnostic } from '@truescript/compiler';
 
@@ -46,24 +45,38 @@ export async function runCommand(
       return 1;
     }
 
-    // Create temporary file for execution
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'truescript-'));
-    const baseName = path.basename(inputPath, path.extname(inputPath));
-    const tsPath = path.join(tmpDir, `${baseName}.ts`);
+    // Add main() execution if the file exports a main function
+    let output = result.output;
+    if (output.includes('export const main')) {
+      output += `\n\n// Auto-run main\nmain().runOrThrow().catch((e) => { console.error(e); process.exit(1); });\n`;
+    }
+
+    // Output to dist directory, preserving folder structure relative to cwd
+    const cwd = process.cwd();
+    const relativePath = path.relative(cwd, absolutePath);
+    const baseName = path.basename(relativePath, path.extname(relativePath));
+    const relativeDir = path.dirname(relativePath);
+    const outputDir = path.join(cwd, 'dist', relativeDir);
+    const tsPath = path.join(outputDir, `${baseName}.ts`);
 
     try {
+      // Create output directory
+      await fs.mkdir(outputDir, { recursive: true });
+
       // Write compiled TypeScript
-      await fs.writeFile(tsPath, result.output, 'utf-8');
+      await fs.writeFile(tsPath, output, 'utf-8');
 
       // Execute with tsx (TypeScript execution)
       const exitCode = await executeTypeScript(tsPath, args);
 
       return exitCode;
     } finally {
-      // Clean up temporary files
+      // Clean up generated file unless requested to keep
       if (!options.keepGenerated) {
         try {
-          await fs.rm(tmpDir, { recursive: true });
+          await fs.unlink(tsPath);
+          // Try to remove empty directories
+          await fs.rmdir(outputDir).catch(() => {});
         } catch {
           // Ignore cleanup errors
         }
@@ -85,12 +98,15 @@ export async function runCommand(
  * Execute TypeScript file using tsx or ts-node
  */
 async function executeTypeScript(filePath: string, args: string[]): Promise<number> {
+  // Use local tsx from node_modules (installed in root package.json)
+  const localTsx = path.join(process.cwd(), 'node_modules', '.bin', 'tsx');
+
   return new Promise((resolve) => {
-    // Try tsx first (faster), fall back to ts-node, then node with loader
+    // Try local tsx first, then npx tsx, then ts-node
     const runners = [
+      { cmd: localTsx, args: [filePath, ...args] },
       { cmd: 'npx', args: ['tsx', filePath, ...args] },
       { cmd: 'npx', args: ['ts-node', '--esm', filePath, ...args] },
-      { cmd: 'node', args: ['--loader', 'ts-node/esm', filePath, ...args] },
     ];
 
     let currentRunner = 0;

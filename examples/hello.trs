@@ -15,6 +15,6 @@ function add(a: Number, b: Number): Number {
 function main(): Effect<undefined> {
   // await unwraps Effect values
   await Console.log(greet("World"))
-  await Console.log("1 + 2 = " + String.from(add(1, 2)))
+  await Console.log(add(1, 2))
   return undefined
 }
