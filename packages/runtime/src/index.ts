@@ -37,3 +37,6 @@ export {
 } from './file.js';
 export { Random } from './random.js';
 export { Clock } from './clock.js';
+export { String } from './string.js';
+export { Number } from './number.js';
+export { FileSystem, FileSystemError } from './filesystem.js';

@@ -155,9 +155,15 @@ export class TypeChecker {
       [{ name: 'value', type: T.NUMBER_TYPE, optional: false }],
       T.STRING_TYPE
     );
+    // fromOrEmpty accepts String | Undefined and returns String (empty for undefined)
+    const stringFromOrEmpty = T.createFunction(
+      [{ name: 'value', type: T.createUnion([T.STRING_TYPE, T.UNDEFINED_TYPE]), optional: false }],
+      T.STRING_TYPE
+    );
     env.define('String', T.createObject(
       new Map([
         ['from', { type: stringFromNumber, optional: false, readonly: true }],
+        ['fromOrEmpty', { type: stringFromOrEmpty, optional: false, readonly: true }],
       ])
     ));
 
@@ -169,9 +175,25 @@ export class TypeChecker {
       ],
       T.BOOLEAN_TYPE
     );
+    // Result<Number, String> for Number.parseInt
+    // Defined as a single object with all properties to work without type narrowing
+    // When _tag is 'Ok', value is valid; when _tag is 'Err', error is valid
+    const resultNumberString = T.createObject(new Map([
+      ['_tag', { type: T.STRING_TYPE, optional: false, readonly: true }],
+      ['value', { type: T.NUMBER_TYPE, optional: false, readonly: true }],
+      ['error', { type: T.STRING_TYPE, optional: false, readonly: true }],
+    ]));
+    const numberParseInt = T.createFunction(
+      [
+        { name: 'value', type: T.STRING_TYPE, optional: false },
+        { name: 'radix', type: T.NUMBER_TYPE, optional: true },
+      ],
+      resultNumberString
+    );
     env.define('Number', T.createObject(
       new Map([
         ['equals', { type: numberEquals, optional: false, readonly: true }],
+        ['parseInt', { type: numberParseInt, optional: false, readonly: true }],
       ])
     ));
 
@@ -248,6 +270,19 @@ export class TypeChecker {
         ['succeed', { type: effectSucceedType, optional: false, readonly: true }],
         ['fail', { type: effectFailType, optional: false, readonly: true }],
         ['sync', { type: effectSyncType, optional: false, readonly: true }],
+      ])
+    ));
+
+    // FileSystem effect service
+    const fileSystemErrorType = T.UNKNOWN_TYPE;
+    const fileSystemReadFileType = T.createFunction(
+      [{ name: 'path', type: T.STRING_TYPE, optional: false }],
+      T.createEffect(T.STRING_TYPE, fileSystemErrorType),
+      true // effectful
+    );
+    env.define('FileSystem', T.createObject(
+      new Map([
+        ['readFile', { type: fileSystemReadFileType, optional: false, readonly: true }],
       ])
     ));
 
@@ -1207,6 +1242,42 @@ export class TypeChecker {
           return T.createFunction([], appliedType.successType);
         }
       }
+    }
+
+    // Handle union types - check if any members have the property
+    if (appliedType.kind === 'Union') {
+      const propertyTypes: T.Type[] = [];
+      let allMembersHaveProperty = true;
+      for (const member of appliedType.types) {
+        const memberType = this.substitution.apply(member);
+        if (memberType.kind === 'Object') {
+          const prop = memberType.properties.get(expr.property.name);
+          if (prop) {
+            propertyTypes.push(prop.type);
+          } else {
+            allMembersHaveProperty = false;
+          }
+        } else {
+          allMembersHaveProperty = false;
+        }
+      }
+      // If no members have the property, it's an error
+      if (propertyTypes.length === 0) {
+        this.errors.push(new TypeError(
+          `Property '${expr.property.name}' does not exist on type '${T.typeToString(appliedType)}'`,
+          expr.property.span
+        ));
+        return T.UNKNOWN_TYPE;
+      }
+      // If some members don't have the property, include undefined in the result
+      if (!allMembersHaveProperty) {
+        propertyTypes.push(T.UNDEFINED_TYPE);
+      }
+      // Return union of all property types
+      if (propertyTypes.length === 1) {
+        return propertyTypes[0]!;
+      }
+      return T.createUnion(propertyTypes);
     }
 
     this.errors.push(new TypeError(

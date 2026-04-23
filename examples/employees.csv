@@ -1,0 +1,11 @@
+id,name,salary,department
+1,Alice Smith,75000,Engineering
+2,Bob Johnson,62000,Marketing
+3,Carol Williams,invalid,Sales
+4,,58000,Engineering
+5,David Brown,0,Support
+6,Eve Davis,82000,Engineering
+7,Frank Miller,54000,Sales
+8,Grace Lee,91000,
+9,Henry Wilson,67000,Marketing
+10,Ivy Chen,78000,Engineering

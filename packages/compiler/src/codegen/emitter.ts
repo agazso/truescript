@@ -102,7 +102,7 @@ export class Emitter {
         const member = node as AST.MemberExpression;
         if (member.object.kind === 'Identifier') {
           const name = member.object.name;
-          if (['Console', 'Http', 'File', 'Random', 'Clock'].includes(name)) {
+          if (['Console', 'Http', 'File', 'Random', 'Clock', 'String', 'Number', 'FileSystem'].includes(name)) {
             this.runtimeImports.add(name);
           }
         }

@@ -1,0 +1,205 @@
+// CSV Parser Example
+// Demonstrates error handling patterns:
+// - Pure functions using Result-like types for parsing
+// - Effectful functions using Effect<T, E> for IO
+// - Error accumulation and reporting
+
+// ============================================================================
+// Type Definitions
+// ============================================================================
+
+// Data types
+type Employee = {
+  id: Number,
+  name: String,
+  salary: Number,
+  department: String
+}
+
+// Result type for parsing (following calculator.trs pattern)
+type ParseResult = {
+  success: Boolean,
+  employee: Employee,
+  errorMessage: String,
+  errorLine: Number
+}
+
+// ============================================================================
+// Pure Helper Functions (defined before use)
+// ============================================================================
+
+// Create a success result
+function parseSuccess(id: Number, name: String, salary: Number, department: String): ParseResult {
+  return {
+    success: true,
+    employee: { id: id, name: name, salary: salary, department: department },
+    errorMessage: "",
+    errorLine: 0
+  }
+}
+
+// Create a failure result
+function parseFailure(line: Number, message: String): ParseResult {
+  return {
+    success: false,
+    employee: { id: 0, name: "", salary: 0, department: "" },
+    errorMessage: message,
+    errorLine: line
+  }
+}
+
+
+// ============================================================================
+// Pre-parsed Row Functions
+// ============================================================================
+
+// Parse a row with pre-extracted fields
+// This avoids array indexing issues with the type system
+function parseFields(idStr: String, name: String, salaryStr: String, department: String, lineNum: Number): ParseResult {
+  // Validate ID is present
+  if (idStr === "") {
+    return parseFailure(lineNum, "Missing or empty ID field")
+  }
+
+  // Validate name is not empty
+  if (name === "") {
+    return parseFailure(lineNum, "Name cannot be empty")
+  }
+
+  // Validate salary is present
+  if (salaryStr === "") {
+    return parseFailure(lineNum, "Missing or empty salary field")
+  }
+
+  // Validate department is not empty
+  if (department === "") {
+    return parseFailure(lineNum, "Department cannot be empty")
+  }
+
+  // Parse numbers using Result type
+  const idResult = Number.parseInt(idStr)
+  if (idResult._tag === "Err") {
+    return parseFailure(lineNum, "Invalid ID: " + idStr)
+  }
+  const id = idResult.value
+
+  const salaryResult = Number.parseInt(salaryStr)
+  if (salaryResult._tag === "Err") {
+    return parseFailure(lineNum, "Invalid salary: " + salaryStr)
+  }
+  const salary = salaryResult.value
+
+  // Validate salary is positive
+  if (salary <= 0) {
+    return parseFailure(lineNum, "Salary must be positive")
+  }
+
+  // All validations passed
+  return parseSuccess(id, name, salary, department)
+}
+
+// Parse a CSV line directly
+function parseLine(line: String, lineNum: Number): ParseResult {
+  const fields = line.split(",")
+
+  // Check field count first
+  if (fields.length < 4) {
+    return parseFailure(lineNum, "Invalid CSV format - missing fields")
+  }
+
+  // Extract fields using String.fromOrEmpty to convert String | Undefined to String
+  const idStr = String.fromOrEmpty(fields[0])
+  const name = String.fromOrEmpty(fields[1])
+  const salaryStr = String.fromOrEmpty(fields[2])
+  const department = String.fromOrEmpty(fields[3])
+
+  // Now all fields are String type, delegate to parseFields
+  return parseFields(idStr, name, salaryStr, department, lineNum)
+}
+
+// ============================================================================
+// Pure Result Formatting
+// ============================================================================
+
+// Format a parse result for display
+function formatResult(result: ParseResult): String {
+  if (result.success) {
+    const emp = result.employee
+    return "  OK: #" + String.from(emp.id) + " " + emp.name + " | " + emp.department + " | $" + String.from(emp.salary)
+  }
+  return "  ERROR (line " + String.from(result.errorLine) + "): " + result.errorMessage
+}
+
+// ============================================================================
+// Effectful Processing Function
+// ============================================================================
+
+// Process pre-parsed fields and display result
+function processFields(idStr: String, name: String, salaryStr: String, department: String, lineNum: Number): Effect<ParseResult> {
+  const result = parseFields(idStr, name, salaryStr, department, lineNum)
+  await Console.log(formatResult(result))
+  return result
+}
+
+// Process a CSV line and display result
+function processLine(line: String, lineNum: Number): Effect<ParseResult> {
+  const result = parseLine(line, lineNum)
+  await Console.log(formatResult(result))
+  return result
+}
+
+// ============================================================================
+// Main Entry Point
+// ============================================================================
+
+function main(): Effect<undefined> {
+  await Console.log("=== CSV Parser Demo ===")
+  await Console.log("Demonstrates file reading and error handling in Truescript")
+  await Console.log("")
+
+  await Console.log("Reading employees.csv...")
+  const csvContent = await FileSystem.readFile("examples/employees.csv")
+
+  const lines = csvContent.split("\n")
+
+  await Console.log("Processing CSV data...")
+  await Console.log("")
+  await Console.log("=== Row-by-Row Results ===")
+
+  let successCount = 0
+  let errorCount = 0
+  let totalSalary = 0
+  let lineNum = 1
+
+  for (line of lines) {
+    // Skip header and empty lines
+    if (lineNum === 1 || line === "") {
+      lineNum = lineNum + 1
+    } else {
+      const result = await processLine(line, lineNum)
+      if (result.success) {
+        successCount = successCount + 1
+        totalSalary = totalSalary + result.employee.salary
+      } else {
+        errorCount = errorCount + 1
+      }
+      lineNum = lineNum + 1
+    }
+  }
+
+  // Display summary
+  await Console.log("")
+  await Console.log("=== Summary ===")
+  await Console.log("  Successfully parsed: " + String.from(successCount))
+  await Console.log("  Errors: " + String.from(errorCount))
+
+  if (successCount > 0) {
+    const avgSalary = totalSalary / successCount
+    await Console.log("  Total salary: $" + String.from(totalSalary))
+    await Console.log("  Average salary: $" + String.from(avgSalary))
+  }
+
+  await Console.log("")
+  await Console.log("Done!")
+  return undefined
+}
